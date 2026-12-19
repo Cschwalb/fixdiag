@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__SOURCE__ · FIX diagnosis</title>
+<meta name="claude:search" content="A FIX session log diagnosis. A sidebar ranks the likely causes of order problems in plain English, and a detail pane shows an example from the log, what to do next and every affected order's messages with CumQty, LeavesQty and AvgPx. Tabs list malformed messages, missing sequence numbers, the full log and a field guide. Dark, dense troubleshooting dashboard like an observability console.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;600&display=swap">
+<style>
+:root{color-scheme:dark;--bg:light-dark(#f6f7f8,#15171a);--panel:light-dark(#ffffff,#1a1d21);--side:light-dark(#eceff2,#191c20);--line:light-dark(#d6dbe0,#2c3137);--ink:light-dark(#14171a,#e6e9ec);--mute:light-dark(#56606a,#9aa3ab);--link:light-dark(#0a62b0,#6cb8f0);--hot:light-dark(#b3261e,#ff8f73);--hotbg:light-dark(#fde5df,#4a1d16);--bars:light-dark(#0b7891,#7fd3e6);--sel:light-dark(#dde6f0,#22272d);--mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip;display:flex;flex-direction:column}
+h1,h2,h3{margin:0;font-weight:600;line-height:1.2}
+p{margin:0}
+a,.lnk{color:var(--link);text-decoration:underline;text-underline-offset:3px;cursor:pointer;background:none;border:0;font:inherit;padding:0}
+button,input,select{font:inherit}
+:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+.mono{font-family:var(--mono)}
+header.top{padding:12px max(2vw,16px) 0;display:grid;gap:10px;border-bottom:1px solid var(--line)}
+.r1{display:flex;flex-wrap:wrap;align-items:center;gap:8px 22px}
+.r1 h1{font-size:22px}
+.r1 .stats{color:var(--mute);font-size:15px}
+.find{margin-left:auto;display:flex;gap:10px;align-items:center}
+.find input{font-family:var(--mono);font-size:16px;width:min(260px,52vw);min-height:40px;padding:6px 10px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:4px}
+.find .msg{color:var(--hot);font-size:14px}
+.r2{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;font-size:14px;color:var(--mute)}
+.obar{display:flex;width:min(300px,100%);height:8px;border-radius:4px;overflow:hidden;background:var(--line)}
+.obar i{display:block;height:100%}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+nav.tabs{display:flex;gap:4px;overflow-x:auto;margin-top:4px}
+nav.tabs button{flex:none;background:none;border:0;border-bottom:3px solid transparent;color:var(--mute);padding:10px 14px;min-height:44px;cursor:pointer;font-size:16px}
+nav.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--bars);font-weight:600}
+main{flex:1;min-height:0;display:flex}
+.view{flex:1;min-height:0;display:none}
+.view.on{display:flex}
+#v-wrong{display:none}
+#v-wrong.on{display:grid;grid-template-columns:minmax(0,440px) minmax(0,1fr)}
+aside{background:var(--side);border-right:1px solid var(--line);overflow-y:auto}
+aside .intro{padding:16px 20px;color:var(--mute);font-size:15px;border-bottom:1px solid var(--line)}
+.start{display:block;width:100%;text-align:left;background:var(--hotbg);border:0;border-bottom:1px solid var(--line);color:var(--ink);padding:16px 20px;cursor:pointer;font-size:15px}
+.start b{display:block;color:var(--hot);font-size:17px;margin-bottom:4px}
+.cause{display:grid;grid-template-columns:26px minmax(0,1fr);gap:2px 6px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);color:var(--ink);padding:14px 20px;cursor:pointer;font-size:15px}
+.cause[aria-current=true]{background:var(--sel);box-shadow:inset 3px 0 0 var(--bars)}
+.cause .num{color:var(--mute)}
+.cause .t{font-weight:600;font-size:16px;line-height:1.3}
+.cause .m{grid-column:2;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;color:var(--mute);font-size:14px;margin-top:4px}
+.cause .marks{grid-column:2;position:relative;height:14px;margin-top:8px;border-bottom:1px solid var(--line)}
+.cause .marks i{position:absolute;bottom:0;width:2px;height:12px;background:var(--bars)}
+.cause.side .t{color:var(--mute)}
+.badge{display:inline-block;font-size:14px;padding:1px 9px;border-radius:10px;white-space:nowrap}
+.r-position{background:var(--hotbg);color:var(--hot)}
+.r-price{background:light-dark(#fff1c7,#45360c);color:light-dark(#7a5600,#f3c74f)}
+.r-order{background:light-dark(#e3edff,#1b2b47);color:var(--link)}
+.r-message{background:light-dark(#efe5ff,#30244a);color:light-dark(#5a2ea6,#c7a6ff)}
+.r-log{background:var(--line);color:var(--mute)}
+.str{display:inline-flex;gap:2px;vertical-align:-1px}
+.str i{width:4px;height:13px;background:var(--line)}
+.str i.on{background:var(--bars)}
+#detail{overflow-y:auto;padding:22px max(2.4vw,16px) 40px}
+#detail h2{font-size:clamp(22px,2.4vw,28px)}
+.meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;color:var(--mute);margin:10px 0 16px}
+.meta abbr{text-decoration:underline dotted;cursor:help}
+.explain{font-size:18px;line-height:1.6;max-width:70ch;margin-bottom:26px}
+body.noexp .explain{display:none}
+.cols{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:20px 48px;margin-bottom:24px}
+@media(max-width:1000px){.cols{grid-template-columns:minmax(0,1fr)}}
+.cols h3,#detail h3{font-size:16px;margin-bottom:8px}
+.ex{border-left:2px solid var(--line);padding-left:14px;display:grid;gap:10px}
+.ex div{display:grid;grid-template-columns:110px minmax(0,1fr);gap:12px}
+.ex .lnk{font-family:var(--mono);font-size:14px;text-align:left}
+.first{color:var(--mute);margin-top:10px}
+details summary{cursor:pointer;font-weight:600;min-height:32px;padding-top:6px}
+details p{color:var(--mute);margin-top:6px;font-size:15px}
+.btn{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:4px;padding:8px 16px;min-height:44px;cursor:pointer;font-size:16px}
+.btn:disabled{opacity:.45;cursor:default}
+.sub{color:var(--mute);font-size:14px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 18px;align-items:center}
+.chip{font-family:var(--mono);font-size:14px;padding:2px 7px;border-radius:3px;color:#111;border:2px solid transparent;cursor:pointer;line-height:1.5}
+.chip[aria-pressed=true]{border-color:var(--ink)}
+span.chip{cursor:default}
+.chip{border-color:var(--cb)}.c0{background:#16314a;color:#9fd3ff;--cb:#2f5f8a}.c1{background:#123a36;color:#86e3d3;--cb:#256b62}.c2{background:#2d2247;color:#cdb2ff;--cb:#5a4590}.c3{background:#1d3a22;color:#a4e6a4;--cb:#3c7244}.c4{background:#45291a;color:#ffbd8c;--cb:#87522f}.chip:hover{filter:brightness(1.25)}
+.ohead{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;margin:6px 0 10px}
+.ohead .st{background:var(--line);padding:1px 8px;border-radius:3px;font-size:14px}
+.ohead .chain{margin-left:auto;display:flex;flex-wrap:wrap;gap:6px;align-items:center;color:var(--mute);font-size:15px}
+.tw{overflow-x:auto;border:1px solid var(--line);border-radius:4px;background:var(--panel)}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-weight:400;color:var(--mute);padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+td.ln{font-family:var(--mono);font-size:14px;white-space:nowrap}
+td.w{min-width:240px}
+td .sub{display:block}
+tr.note td{color:var(--hot);font-size:14px;padding-top:0}
+tr.note.w td{color:light-dark(#8a5a00,#f3c74f)}
+tr.note.i td{color:var(--mute)}
+tr.flag td:first-child{box-shadow:inset 3px 0 0 var(--hot)}
+tr.cut td{color:var(--mute);font-style:italic}
+tr.hit td{background:var(--sel)}
+.page{flex:1;overflow-y:auto;padding:20px max(2.4vw,16px) 40px}
+.page h2{font-size:24px;margin-bottom:6px}
+.page .lead{color:var(--mute);margin-bottom:16px;max-width:80ch}
+.bar{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin-bottom:14px}
+.bar input,.bar select{min-height:44px;padding:6px 10px;font-size:16px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:4px}
+.bar input{width:min(360px,100%)}
+.mcard{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:14px 16px;margin-bottom:14px}
+.mcard .h{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;margin-bottom:8px}
+.wire{font-family:var(--mono);font-size:13px;overflow-wrap:anywhere;color:var(--mute);background:var(--bg);padding:8px 10px;border-radius:3px}
+.wire mark{background:var(--hotbg);color:var(--hot);border-radius:2px}
+.wire mark.w{background:light-dark(#fff1c7,#45360c);color:light-dark(#7a5600,#f3c74f)}
+.iss{margin:8px 0 0;padding-left:18px}
+.iss li{margin:2px 0}
+.iss li.e::marker{color:var(--hot)}
+.pager{display:flex;gap:10px;align-items:center;margin-top:12px;color:var(--mute)}
+.empty{color:var(--mute);padding:20px 0}
+.hyg{color:var(--mute);font-size:14px;margin-top:26px;border-top:1px solid var(--line);padding-top:12px}
+.hyg code{font-family:var(--mono);font-size:13px}
+@media(max-width:860px){
+  main{overflow-y:auto;display:block}
+  .view.on{display:block}
+  #v-wrong.on{display:block}
+  aside{border-right:0;border-bottom:1px solid var(--line)}
+  aside,#detail,.page{overflow:visible}
+  .find{margin-left:0;width:100%}
+  .find input{flex:1}
+  .ohead .chain{margin-left:0}
+}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:2px 10px;padding-inline-start:7.5em;text-align:start!important}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;color:var(--mute)}.stack td:empty{display:none}.stack tr.note td{padding-inline-start:10px}.stack tr.note td::before{display:none}.ex div{grid-template-columns:minmax(0,1fr);gap:2px}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="top">
+  <div class="r1">
+    <a id="choose" href="/" hidden>Choose logs</a>
+    <h1 id="fname">__SOURCE__</h1>
+    <span class="stats" id="stats"></span>
+    <button class="lnk" id="exp" type="button">Hide explanations</button>
+    <form class="find" id="find">
+      <input id="findq" placeholder="ClOrdID or OrderID" aria-label="ClOrdID or OrderID" autocomplete="off">
+      <button class="lnk" type="submit">Find order</button>
+      <span class="msg" id="findmsg"></span>
+    </form>
+  </div>
+  <div class="r2" id="outcomes"></div>
+  <nav class="tabs" role="tablist" id="tabs">
+    <button role="tab" type="button" data-v="wrong" id="t-wrong">What went wrong</button>
+    <button role="tab" type="button" data-v="malformed" id="t-malformed">Malformed messages</button>
+    <button role="tab" type="button" data-v="missing" id="t-missing">Missing messages</button>
+    <button role="tab" type="button" data-v="log" id="t-log">Full log</button>
+    <button role="tab" type="button" data-v="fields" id="t-fields">Field guide</button>
+  </nav>
+</header>
+
+<main>
+  <section class="view" id="v-wrong">
+    <aside id="side"></aside>
+    <div id="detail"></div>
+  </section>
+  <section class="view" id="v-malformed"><div class="page" id="pmal"></div></section>
+  <section class="view" id="v-missing"><div class="page" id="pmis"></div></section>
+  <section class="view" id="v-log">
+    <div class="page" id="plog">
+      <h2>Full log</h2>
+      <p class="lead">Every FIX message found in the file, in order, described in plain words. Rows with a red edge have a finding, shown underneath.</p>
+      <div class="bar">
+        <input type="search" id="logq" placeholder="Search ClOrdID, type or text" aria-label="Search the log">
+        <select id="logmode" aria-label="Which messages">
+          <option value="all">All messages</option>
+          <option value="flag">Flagged only</option>
+          <option value="app">Orders and executions</option>
+          <option value="admin">Session messages</option>
+        </select>
+        <span id="logscope"></span>
+      </div>
+      <div class="tw"><table class="stack" id="logt"><thead><tr><th>Line</th><th>Time</th><th>From</th><th>ClOrdID</th><th>What happened</th><th class="n">This fill</th><th class="n">CumQty</th><th class="n">LeavesQty</th><th class="n">AvgPx</th></tr></thead><tbody id="logb"></tbody></table></div>
+      <div class="pager"><button class="btn" id="prev" type="button">Previous</button><span id="pinfo"></span><button class="btn" id="next" type="button">Next</button></div>
+    </div>
+  </section>
+  <section class="view" id="v-fields"><div class="page" id="pfld"></div></section>
+</main>
+
+<script id="data" type="application/json">/*__DATA__*/{}</script>
+<script>
+{
+const D = JSON.parse(document.getElementById('data').textContent);
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = n => Number(n).toLocaleString('en-US');
+const S = D.stats, C = D.causes, R = D.rows, O = D.orders, F = D.findings;
+const L=0,TM=1,FR=2,TO=3,MT=4,SQ=5,CL=6,OR=7,OID=8,ET=9,OS=10,LQ=11,LP=12,CUM=13,LV=14,AV=15,QT=16,SD=17,SY=18,PX=19,OT=20,TX=21,CXR=22,ORR=23,EID=24,PD=25,SV=26,CUT=27;
+const MSGN = Object.fromEntries(D.msgGuide.map(m => [m[0], m[1]]));
+const SIDE = {'1':'buy','2':'sell','5':'sell short'};
+const CXL = {'0':'too late to cancel','1':'unknown order','2':'broker option','3':'already pending','6':'duplicate ClOrdID','99':'other'};
+const RISK = {'position risk':'r-position','price risk':'r-price','order risk':'r-order','message risk':'r-message','log quality':'r-log'};
+const APP = new Set(['D','F','G','8','9']);
+
+const byId = new Map();
+O.forEach((o, i) => { for (const id of o.ids) if (!byId.has(id.toLowerCase())) byId.set(id.toLowerCase(), i); if (o.oid && !byId.has(o.oid.toLowerCase())) byId.set(o.oid.toLowerCase(), i); });
+const rowOrder = new Int32Array(R.length).fill(-1);
+O.forEach((o, i) => { for (const r of o.rows) rowOrder[r] = i; });
+const rowNotes = new Map();
+for (const f of F) { const a = rowNotes.get(f[0]) || []; a.push(f); rowNotes.set(f[0], a); }
+
+const secs = t => { const m = /^(\d\d):(\d\d):(\d\d)(\.\d+)?/.exec(t || ''); return m ? +m[1]*3600 + +m[2]*60 + +m[3] + (m[4] ? +m[4] : 0) : null; };
+let t0 = Infinity, t1 = -Infinity;
+for (const r of R) { const s = secs(r[TM]); if (s != null) { if (s < t0) t0 = s; if (s > t1) t1 = s; } }
+const hhmm = s => `${String(Math.floor(s/3600)).padStart(2,'0')}:${String(Math.floor(s/60)%60).padStart(2,'0')}`;
+const num = v => v === '' || isNaN(+v) ? esc(v) : fmt(+v);
+
+function what(r) {
+  const mt = r[MT], from = esc(r[FR]), to = esc(r[TO]);
+  const name = r[CUT] === 1 ? `${MSGN[mt] || 'Message'} (cut off)` : (MSGN[mt] || (mt ? `MsgType ${mt}` : 'Unreadable message'));
+  const side = SIDE[r[SD]] || 'trade', qty = num(r[QT]), sym = esc(r[SY]);
+  let s = '';
+  if (r[CUT] === 1) s = 'This line is cut off in the log; the rest of the message is missing.';
+  else if (mt === 'D') s = `${from} asks ${to} to ${side} ${qty} ${sym}` + (r[OT] === '1' ? ' at market' : r[PX] ? ` at ${esc(r[PX])} or ${r[SD] === '1' ? 'lower' : 'higher'}` : '');
+  else if (mt === 'G') s = `${from} asks to change ${esc(r[OR])} to ${qty}${r[PX] ? ' at ' + esc(r[PX]) : ''}`;
+  else if (mt === 'F') s = `${from} asks to cancel ${esc(r[OR])}`;
+  else if (mt === '9') s = `${from} refuses the request on ${esc(r[OR] || r[CL])}${r[CXR] ? ` (${CXL[r[CXR]] || esc(r[CXR])})` : ''}`;
+  else if (mt === '8') {
+    const et = r[ET];
+    s = ({
+      '0': `${from} accepts the order`, 'A': `${from} has the order pending`,
+      'F': `${from} fills ${num(r[LQ])} at ${esc(r[LP])}`, '1': `${from} fills ${num(r[LQ])} at ${esc(r[LP])}`, '2': `${from} fills ${num(r[LQ])} at ${esc(r[LP])}, order complete`,
+      '4': `${from} confirms the cancel`, '5': `${from} confirms the replace, quantity now ${qty}`, '6': `${from}: cancel pending`, 'E': `${from}: replace pending`,
+      '8': `${from} rejects the order${r[TX] ? ': ' + esc(r[TX]) : ''}`, 'C': `${from}: order expired`, '3': `${from}: done for the day`,
+      'I': `${from} reports the order status`, 'G': `${from} corrects a trade`, 'H': `${from} cancels a trade`, 'D': `${from} restates the order`
+    })[et] || `${from} reports ExecType ${esc(et)}`;
+  } else s = ({'0':'Heartbeat','1':'Test request','2':'Asks for a resend','3':'Session-level reject','4':'Sequence reset','5':'Logs out','A':'Logs on'})[mt] || '';
+  if (r[PD] === 1) s += ' (possible duplicate)';
+  return [name, s];
+}
+
+// Header
+if (D.served) $('choose').hidden = false;
+$('stats').textContent = `${fmt(S.messages)} messages · ${fmt(S.orders)} orders · ${D.versions.join(', ')}` +
+  (S.ignored || S.repeated ? ` · ignored: ${fmt(S.ignored)} lines without a message${S.repeated ? `, ${fmt(S.repeated)} repeated copies` : ''}` : '');
+const outs = [['filled', S.filled, '#3fa65a'], ['canceled', S.canceled, '#8a939b'], ['expired', S.expired, '#d4a72c'], ['rejected', S.rejected, '#e5533d'], ['still open', S.open, '#5aa7e0']];
+const ot = Math.max(1, outs.reduce((a, o) => a + o[1], 0));
+$('outcomes').innerHTML = `<span class="obar" role="img" aria-label="Order outcomes">${outs.map(o => `<i style="width:${(o[1]/ot*100).toFixed(2)}%;background:${o[2]}"></i>`).join('')}</span>` +
+  outs.filter(o => o[1]).map(o => `<span><span class="dot" style="background:${o[2]}"></span>${fmt(o[1])} ${o[0]}</span>`).join('');
+const counts = {wrong: C.length, malformed: D.malformed.length, missing: D.gaps.length, log: R.length};
+for (const [k, n] of Object.entries(counts)) $('t-' + k).textContent += ' ' + fmt(n);
+
+let noexp = false;
+try { noexp = localStorage.getItem('fixdiag-noexp') === '1'; } catch (e) {}
+const setExp = () => { document.body.classList.toggle('noexp', noexp); $('exp').textContent = noexp ? 'Show explanations' : 'Hide explanations'; };
+$('exp').addEventListener('click', () => { noexp = !noexp; try { localStorage.setItem('fixdiag-noexp', noexp ? '1' : '0'); } catch (e) {} setExp(); });
+setExp();
+
+// ---------- What went wrong ----------
+const cur = {cause: 0, order: -1};
+const bars = n => `<span class="str" aria-hidden="true">${[1,2,3,4].map(i => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</span>`;
+function marks(c) {
+  const bins = new Set();
+  for (const r of c.frows) { const s = secs(R[r][TM]); const x = s == null || t1 <= t0 ? r / Math.max(1, R.length) : (s - t0) / (t1 - t0); bins.add(Math.min(199, Math.floor(x * 200))); }
+  return [...bins].map(b => `<i style="left:${(b / 2).toFixed(1)}%"></i>`).join('');
+}
+function renderSide() {
+  const probs = F.filter(f => f[3] > 0).length;
+  let h = `<p class="intro">${C.length ? `${C.length} likely cause${C.length > 1 ? 's' : ''} for ${fmt(probs)} problems, most important first.${isFinite(t0) ? ` The marks show when they happened, from ${hhmm(t0)} to ${hhmm(t1)}.` : ''}` : 'Nothing went wrong: every order reconciles and sequence numbers are contiguous.'}</p>`;
+  if (D.start) {
+    const r = R[D.start.row];
+    h += `<button class="start" type="button" id="startbtn"><b>Start here: first bad message, line ${fmt(r[L])}</b>${esc(r[TM].slice(0, 8))}, ${esc(MSGN[r[MT]] || r[MT])} from ${esc(r[FR])}: ${esc(D.start.text)}</button>`;
+  }
+  h += C.map((c, i) => `<button class="cause${c.log ? ' side' : ''}" type="button" data-c="${i}" aria-current="${i === cur.cause}">
+    <span class="num">${c.log ? '' : i + 1}</span><span class="t">${esc(c.title)}</span>
+    <span class="m"><span class="badge ${RISK[c.risk]}">${esc(c.risk)}</span><span>${bars(c.lvl)} ${esc(c.label)} · ${fmt(c.orders)} order${c.orders === 1 ? '' : 's'}</span></span>
+    <span class="marks">${marks(c)}</span></button>`).join('');
+  $('side').innerHTML = h;
+}
+function idClass(o, id) { const k = O[o].ids.indexOf(id); return k < 0 ? 'c4' : 'c' + (k % 5); }
+function idState(o, id) {
+  let st = 'sent';
+  for (const r of O[o].rows) {
+    const x = R[r];
+    if (x[CL] !== id) continue;
+    if (x[MT] === '9') st = 'refused';
+    if (x[MT] === '8') st = ({'0':'accepted','5':'accepted','4':'canceled','8':'rejected','C':'expired'})[x[ET]] || (x[OS] === '2' ? 'filled' : st === 'sent' ? 'accepted' : st);
+  }
+  return st;
+}
+function orderHead(o) {
+  const ord = O[o], d = ord.rows.map(r => R[r]).find(x => x[MT] === 'D') || R[ord.rows[0]];
+  const side = SIDE[d[SD]] || '';
+  const px = d[OT] === '1' ? 'market' : d[PX] ? `limit ${esc(d[PX])}` : '';
+  return `<div class="ohead"><span class="chip ${idClass(o, ord.ids[0])}">${esc(ord.ids[0])}</span>
+    <span>${esc(side.charAt(0).toUpperCase() + side.slice(1))} ${fmt(ord.qty)} ${esc(d[SY])}${px ? ', ' + px : ''}</span>
+    <span class="st">${esc(ord.state)}</span><span>${fmt(ord.cum)} of ${fmt(ord.qty)} filled</span>
+    <span class="chain"><button class="lnk" type="button" data-showlog="${o}">Show order in log</button>
+    ${ord.ids.map((id, k) => `${k ? '→ ' : ''}<span class="chip ${idClass(o, id)}">${esc(id)}</span> ${idState(o, id)}`).join(' ')}</span></div>`;
+}
+function rowHtml(ri, o, hit) {
+  const r = R[ri], [name, s] = what(r);
+  const notes = (rowNotes.get(ri) || []).filter(f => o < 0 || f[1] === o || f[1] === -1);
+  const isTrade = r[MT] === '8' && ['F','1','2'].includes(r[ET]);
+  const oo = rowOrder[ri];
+  const cl = r[CL] ? (oo >= 0 ? `<button class="chip ${idClass(oo, r[CL])}" type="button" data-order="${oo}">${esc(r[CL])}</button>` : `<span class="mono">${esc(r[CL])}</span>`) : '';
+  return `<tr class="${r[SV] > 1 ? 'flag' : ''}${r[CUT] === 1 ? ' cut' : ''}${hit ? ' hit' : ''}" id="row-${ri}"><td class="ln"><button class="lnk mono" type="button" data-row="${ri}">${r[L]}</button></td><td class="ln">${esc(r[TM])}</td><td>${esc(r[FR])}</td><td>${cl}</td>
+    <td class="w">${esc(name)}<span class="sub">${s}</span></td><td class="n">${isTrade ? num(r[LQ]) : ''}</td><td class="n">${num(r[CUM])}</td><td class="n">${num(r[LV])}</td><td class="n">${esc(r[AV])}</td></tr>` +
+    notes.map(f => `<tr class="note ${f[3] === 1 ? 'w' : f[3] === 0 ? 'i' : ''}"><td colspan="9">${f[3] === 2 ? '▲' : f[3] === 1 ? '!' : 'i'} ${esc(f[5])}</td></tr>`).join('');
+}
+const THEAD = `<thead><tr><th>Line</th><th>Time</th><th>From</th><th>ClOrdID</th><th>What happened</th><th class="n">This fill</th><th class="n">CumQty</th><th class="n">LeavesQty</th><th class="n">AvgPx</th></tr></thead>`;
+const rowsTable = (rows, o) => `<div class="tw"><table class="stack">${THEAD}<tbody>${rows.map(ri => rowHtml(ri, o)).join('')}</tbody></table></div>`;
+const orderBlock = o => orderHead(o) + rowsTable(O[o].rows, o);
+function hyg() {
+  return `<div class="hyg"><b>Input:</b> ${esc(D.hygiene.summary)}${D.hygiene.noise.length ? '<br>' + D.hygiene.noise.slice(0, 3).map(([l, t]) => `skipped line ${fmt(l)}: <code>${esc(t)}</code>`).join('<br>') : ''}</div>`;
+}
+function renderCause() {
+  const c = C[cur.cause];
+  if (!c) {
+    $('detail').innerHTML = `<h2>No problems found</h2><p class="explain" style="margin-top:12px">${fmt(S.messages)} messages and ${fmt(S.orders)} orders replayed. CumQty, LeavesQty and AvgPx add up on every report, and sequence numbers are contiguous.</p>${hyg()}`;
+    return;
+  }
+  const fr = R[c.first];
+  const ex = c.ex.map(([ri, t]) => { const r = R[ri]; const [n, s] = what(r); return `<div><button class="lnk" type="button" data-row="${ri}">line ${r[L]}</button><span>${t ? esc(t) : `${esc(n)}: ${s}`}</span></div>`; }).join('');
+  if (cur.order < 0 || !c.affected.includes(cur.order)) cur.order = c.affected.length ? c.affected[0] : -1;
+  const more = c.orders > c.affected.length ? `<span class="sub">and ${fmt(c.orders - c.affected.length)} more</span>` : '';
+  $('detail').innerHTML = `<h2>${esc(c.title)}</h2>
+    <div class="meta"><span class="badge ${RISK[c.risk]}">${esc(c.risk)}</span><span>${bars(c.lvl)} ${esc(c.label)} · ${fmt(c.orders)} order${c.orders === 1 ? '' : 's'} · ${fmt(c.n)} finding${c.n === 1 ? '' : 's'} · <abbr title="${esc(c.sure)}">score ${c.score}</abbr>${c.log ? '' : ` · ${Math.round(c.conf * 100)}% of the evidence`}</span></div>
+    <p class="explain">${esc(c.explain)}</p>
+    <div class="cols">
+      <div><h3>An example from the log</h3><div class="ex">${ex}</div>
+        <p class="first">It first shows at <button class="lnk" type="button" data-row="${c.first}">line ${fmt(fr[L])}${fr[TM] ? ', ' + esc(fr[TM].slice(0, 8)) : ''}</button>.</p></div>
+      <div><h3>What to do next</h3><p>${esc(c.next)}</p>
+        <details><summary>How sure is this?</summary><p>${esc(c.sure)}</p></details></div>
+    </div>
+    <p style="margin-bottom:22px"><button class="btn" type="button" id="copy">Copy this cause as text</button> <span id="copied" class="sub"></span></p>
+    ${c.affected.length ? `<h3>Affected orders</h3><div class="chips">${c.affected.map(o => `<button class="chip ${idClass(o, O[o].ids[0])}" type="button" data-pick="${o}" aria-pressed="${o === cur.order}">${esc(O[o].ids[0])}</button>`).join('')}${more}</div>
+    <div id="obody">${cur.order >= 0 ? orderBlock(cur.order) : ''}</div>` : `<h3>Where it happens</h3>${rowsTable(c.frows.slice(0, 50), -1)}`}
+    ${hyg()}`;
+}
+function renderOrderOnly(o) {
+  $('detail').innerHTML = `${C.length ? `<p style="margin-bottom:10px"><button class="lnk" type="button" id="back">Back to “${esc(C[cur.cause].title)}”</button></p>` : ''}
+    <h2>Order ${esc(O[o].ids[0])}</h2><div class="meta">${O[o].oid ? `OrderID <span class="mono">${esc(O[o].oid)}</span> · ` : ''}${fmt(O[o].rows.length)} messages</div>${orderBlock(o)}`;
+}
+$('side').addEventListener('click', e => {
+  if (e.target.closest('#startbtn')) { go('wrong', {cause: D.start.cause}); return; }
+  const b = e.target.closest('.cause'); if (b) go('wrong', {cause: +b.dataset.c});
+});
+$('detail').addEventListener('click', e => {
+  const t = e.target;
+  const pick = t.closest('[data-pick]');
+  if (pick) { cur.order = +pick.dataset.pick; for (const b of $('detail').querySelectorAll('[data-pick]')) b.setAttribute('aria-pressed', b === pick); $('obody').innerHTML = orderBlock(cur.order); return; }
+  if (t.closest('#back')) { go('wrong', {cause: cur.cause}); return; }
+  if (t.closest('#copy')) {
+    const c = C[cur.cause], plain = s => s.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#39;/g, "'").replace(/&quot;/g, '"');
+    const txt = `${c.title}\n${c.risk}, ${c.label}, ${c.orders} orders, ${c.n} findings\n\n${c.explain}\n\nExample:\n${c.ex.map(([ri, x]) => `  line ${R[ri][L]}: ${x || plain(what(R[ri]).join(': '))}`).join('\n')}\n\nNext: ${c.next}\n\nAffected orders: ${c.affected.map(o => O[o].ids[0]).join(', ')}`;
+    navigator.clipboard.writeText(txt).then(() => { $('copied').textContent = 'Copied'; }, () => { $('copied').textContent = 'Copying is blocked here'; });
+  }
+});
+
+// ---------- Malformed ----------
+function renderMalformed() {
+  const M = D.malformed;
+  $('pmal').innerHTML = `<h2>Malformed messages</h2><p class="lead">Messages that break the dictionary: BodyLength, CheckSum, required and conditionally required fields, types, enums and repeating groups. Bad fields are highlighted in the raw message.</p>` +
+    (M.length ? M.map(m => {
+      const r = R[m.row];
+      let wire = '', pos = 0;
+      for (const f of m.fields) { wire += esc(m.wire.slice(pos, f[4])); const seg = esc(m.wire.slice(f[4], f[5])); wire += f[6] > 1 ? `<mark>${seg}</mark>` : f[6] === 1 ? `<mark class="w">${seg}</mark>` : seg; pos = f[5]; }
+      wire += esc(m.wire.slice(pos));
+      return `<div class="mcard"><div class="h"><button class="lnk mono" type="button" data-row="${m.row}">line ${r[L]}</button><span>${esc(r[TM])}</span><b>${esc(what(r)[0])}</b><span>from ${esc(r[FR])}</span></div>
+        <div class="wire">${wire}</div>
+        <ul class="iss">${m.issues.map(i => `<li class="${i[0] > 1 ? 'e' : ''}">${esc(i[2])}</li>`).join('')}</ul>
+        <details><summary>Fields by name</summary><div class="tw"><table><tbody>${m.fields.map(f => `<tr class="${f[6] > 1 ? 'flag' : ''}"><td class="ln">${esc(f[0])}</td><td>${esc(f[1])}</td><td class="mono">${esc(f[2])}${f[3] ? ` <span class="sub">${esc(f[3])}</span>` : ''}</td></tr>`).join('')}</tbody></table></div></details></div>`;
+    }).join('') : '<p class="empty">Every message matches the dictionary.</p>');
+}
+
+// ---------- Missing ----------
+function renderMissing() {
+  const G = D.gaps;
+  $('pmis').innerHTML = `<h2>Missing messages</h2><p class="lead">Places where MsgSeqNum skips on a session. A gap that is never resent means messages, often fills, that the receiver never got.</p>` +
+    (G.length ? `<div class="tw"><table class="stack"><thead><tr><th>Line</th><th>Time</th><th>Session</th><th>Missing MsgSeqNum</th><th>Status</th><th>Orders affected</th></tr></thead><tbody>${G.map(g => {
+      const r = R[g.row];
+      return `<tr><td class="ln"><button class="lnk mono" type="button" data-row="${g.row}">${r[L]}</button></td><td class="ln">${esc(r[TM])}</td><td>${esc(g.flow)}</td><td class="mono">${g.from}${g.to > g.from ? '–' + g.to : ''}</td><td>${esc(g.status)}</td>
+        <td>${g.orders.map(o => `<button class="chip ${idClass(o, O[o].ids[0])}" type="button" data-order="${o}">${esc(O[o].ids[0])}</button>`).join(' ')}</td></tr>`;
+    }).join('')}</tbody></table></div>` : '<p class="empty">No gaps: sequence numbers are contiguous on every session.</p>');
+}
+
+// ---------- Full log ----------
+const PAGE = 200;
+const lg = {q: '', mode: 'all', order: -1, page: 0, list: []};
+let hay = null;
+function filterLog() {
+  const q = lg.q.toLowerCase();
+  if (q && !hay) hay = R.map(r => [r[CL], r[OR], r[OID], r[EID], what(r).join(' '), r[FR], r[TO]].join(' ').toLowerCase());
+  const base = lg.order >= 0 ? O[lg.order].rows : R.map((_, i) => i);
+  lg.list = base.filter(i => {
+    const r = R[i];
+    if (lg.mode === 'flag' && r[SV] < 1) return false;
+    if (lg.mode === 'app' && !APP.has(r[MT])) return false;
+    if (lg.mode === 'admin' && APP.has(r[MT])) return false;
+    return !q || hay[i].includes(q);
+  });
+}
+function renderLog(hit) {
+  const pages = Math.max(1, Math.ceil(lg.list.length / PAGE));
+  lg.page = Math.max(0, Math.min(lg.page, pages - 1));
+  $('logb').innerHTML = lg.list.slice(lg.page * PAGE, lg.page * PAGE + PAGE).map(ri => rowHtml(ri, -1, ri === hit)).join('');
+  $('pinfo').textContent = lg.list.length ? `${fmt(lg.page * PAGE + 1)}–${fmt(Math.min(lg.list.length, (lg.page + 1) * PAGE))} of ${fmt(lg.list.length)}` : 'No messages match';
+  $('prev').disabled = lg.page === 0; $('next').disabled = lg.page >= pages - 1;
+  $('logscope').innerHTML = lg.order >= 0 ? `Showing order <span class="chip ${idClass(lg.order, O[lg.order].ids[0])}">${esc(O[lg.order].ids[0])}</span> <button class="lnk" type="button" id="clearord">Show all</button>` : '';
+  if (hit != null) { const el = $('row-' + hit); if (el) el.scrollIntoView({block: 'center'}); }
+}
+const relog = () => { lg.page = 0; filterLog(); renderLog(); };
+$('logq').addEventListener('input', () => { lg.q = $('logq').value.trim(); relog(); });
+$('logmode').addEventListener('change', () => { lg.mode = $('logmode').value; relog(); });
+$('prev').addEventListener('click', () => { lg.page--; renderLog(); $('plog').scrollTop = 0; });
+$('next').addEventListener('click', () => { lg.page++; renderLog(); $('plog').scrollTop = 0; });
+$('logscope').addEventListener('click', e => { if (e.target.closest('#clearord')) { lg.order = -1; relog(); } });
+function resetLog(order) { lg.order = order; lg.q = ''; lg.mode = 'all'; $('logq').value = ''; $('logmode').value = 'all'; lg.page = 0; filterLog(); }
+function showRow(ri) { resetLog(-1); lg.page = Math.floor(lg.list.indexOf(ri) / PAGE); go('log', {keep: 1}); renderLog(ri); }
+addEventListener('claude:export', e => e.detail.setRows('#logt', lg.list.map(i => { const r = R[i], [n, s] = what(r); return {Line: r[L], Time: r[TM], From: r[FR], ClOrdID: r[CL], Type: n, 'What happened': s.replace(/<[^>]+>/g, ''), 'This fill': r[LQ], CumQty: r[CUM], LeavesQty: r[LV], AvgPx: r[AV]}; })));
+
+// ---------- Field guide ----------
+const fname = t => (D.fieldGuide.find(f => f[0] === t) || [t, String(t)])[1];
+$('pfld').innerHTML = `<h2>Field guide</h2><p class="lead">The dictionary this log was checked against (${esc(D.versions.join(', '))}): every message with its required fields and conditional rules, and every field with its tag, type and allowed values.</p>
+  <div class="bar"><input type="search" id="fgq" placeholder="Search a tag, name or value" aria-label="Search fields"></div>
+  <h3 style="margin:10px 0 8px">Messages</h3><div class="tw"><table class="stack"><thead><tr><th>MsgType</th><th>Name</th><th>Required</th><th>Conditional rules</th></tr></thead><tbody id="mgbody"></tbody></table></div>
+  <h3 style="margin:22px 0 8px">Fields</h3><div class="tw"><table class="stack"><thead><tr><th>Tag</th><th>Name</th><th>Type</th><th>Values</th></tr></thead><tbody id="fgbody"></tbody></table></div>`;
+function renderFields(q) {
+  q = (q || '').toLowerCase();
+  const fl = D.fieldGuide.filter(f => !q || String(f[0]) === q || f[1].toLowerCase().includes(q) || f[3].some(e => e[1].toLowerCase().includes(q)));
+  $('fgbody').innerHTML = fl.map(f => `<tr><td class="ln">${f[0]}</td><td><b>${esc(f[1])}</b></td><td class="mono">${esc(f[2])}</td><td>${f[3].map(e => `<span class="mono">${esc(e[0])}</span> ${esc(e[1].toLowerCase().replace(/_/g, ' '))}`).join(' · ')}</td></tr>`).join('') || '<tr><td colspan="4">No field matches.</td></tr>';
+  $('mgbody').innerHTML = D.msgGuide.filter(m => !q || m[1].toLowerCase().includes(q) || m[0].toLowerCase() === q || m[2].some(t => fname(t).toLowerCase().includes(q))).map(m => `<tr><td class="ln">${esc(m[0])}</td><td><b>${esc(m[1])}</b></td><td>${m[2].map(fname).map(esc).join(', ')}</td><td>${m[3].map(esc).join('<br>')}</td></tr>`).join('') || '<tr><td colspan="4">No message matches.</td></tr>';
+}
+$('fgq').addEventListener('input', () => renderFields($('fgq').value.trim()));
+
+// ---------- Shared clicks ----------
+document.addEventListener('click', e => {
+  const r = e.target.closest('[data-row]');
+  if (r) { if (r.closest('#v-log')) { const ri = +r.dataset.row; for (const x of document.querySelectorAll('tr.hit')) x.classList.remove('hit'); $('row-' + ri)?.classList.add('hit'); } else showRow(+r.dataset.row); return; }
+  const o = e.target.closest('[data-order]'); if (o) { go('order', {order: +o.dataset.order}); return; }
+  const sl = e.target.closest('[data-showlog]'); if (sl) { resetLog(+sl.dataset.showlog); go('log', {keep: 1}); renderLog(); }
+});
+$('find').addEventListener('submit', e => {
+  e.preventDefault();
+  const q = $('findq').value.trim().toLowerCase();
+  if (!q) return;
+  let o = byId.get(q);
+  if (o == null) for (const [k, v] of byId) if (k.includes(q)) { o = v; break; }
+  $('findmsg').textContent = o == null ? 'No order matches' : '';
+  if (o != null) go('order', {order: o});
+});
+
+// ---------- Views and routing ----------
+const rendered = {};
+let hashLock = false;
+function setHash(h) { if (location.hash.slice(1) !== h) { hashLock = true; location.hash = h; } }
+function go(view, arg = {}) {
+  const tab = view === 'order' ? 'wrong' : view;
+  for (const b of $('tabs').children) b.setAttribute('aria-selected', b.dataset.v === tab);
+  for (const v of document.querySelectorAll('.view')) v.classList.toggle('on', v.id === 'v-' + tab);
+  if (tab === 'wrong') {
+    if (arg.cause != null) { cur.cause = arg.cause; cur.order = -1; }
+    renderSide();
+    if (view === 'order') { renderOrderOnly(arg.order); setHash('order-' + O[arg.order].ids[0].replace(/[^A-Za-z0-9-]/g, '')); }
+    else { renderCause(); setHash(C.length ? 'cause-' + (cur.cause + 1) : 'wrong'); }
+    $('detail').scrollTop = 0;
+    return;
+  }
+  if (!rendered[tab]) {
+    rendered[tab] = 1;
+    if (tab === 'malformed') renderMalformed();
+    if (tab === 'missing') renderMissing();
+    if (tab === 'log' && !arg.keep) { filterLog(); renderLog(); }
+    if (tab === 'fields') renderFields('');
+  }
+  setHash(tab);
+}
+const hashIds = new Map();
+O.forEach((o, i) => { const k = o.ids[0].replace(/[^A-Za-z0-9-]/g, '').toLowerCase(); if (!hashIds.has(k)) hashIds.set(k, i); });
+function route() {
+  if (hashLock) { hashLock = false; return; }
+  const h = location.hash.slice(1);
+  let m;
+  if ((m = /^cause-(\d+)$/.exec(h)) && C[+m[1] - 1]) go('wrong', {cause: +m[1] - 1});
+  else if ((m = /^order-(.+)$/.exec(h)) && hashIds.has(m[1].toLowerCase())) go('order', {order: hashIds.get(m[1].toLowerCase())});
+  else if (['malformed', 'missing', 'log', 'fields'].includes(h)) go(h);
+  else go('wrong', {cause: 0});
+}
+$('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) go(b.dataset.v, b.dataset.v === 'wrong' ? {cause: cur.cause} : {}); });
+$('tabs').addEventListener('keydown', e => {
+  if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+  const bs = [...$('tabs').children], i = bs.findIndex(b => b.getAttribute('aria-selected') === 'true');
+  const n = bs[(i + (e.key === 'ArrowRight' ? 1 : bs.length - 1)) % bs.length]; n.focus(); n.click();
+});
+addEventListener('hashchange', route);
+route();
+}
+</script>
+</body>
+</html>
